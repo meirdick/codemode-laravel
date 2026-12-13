@@ -5,3 +5,8 @@
 /tests           export-ignore
 /phpunit.xml     export-ignore
 /.gitattributes  export-ignore
+
+# Local files of a work folder. Git does not hold them, but a path repository of Composer
+# copies the folder and obeys these lines.
+/vendor          export-ignore
+/composer.lock   export-ignore

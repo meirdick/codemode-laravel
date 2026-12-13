@@ -34,6 +34,19 @@ function envValue(string $dir, string $name): ?string
     return preg_match('/^'.$name.'=(.*)$/m', envText($dir), $m) === 1 ? $m[1] : null;
 }
 
+/**
+ * Runs a command with the real console output. Returns the exit code and the full output.
+ * Use it to check two texts on one output line: in Laravel 12, one line meets only one
+ * expectsOutputToContain.
+ */
+function artisanOutput(string $command): array
+{
+    test()->withoutMockingConsoleOutput();
+    $code = test()->artisan($command);
+
+    return [$code, Illuminate\Support\Facades\Artisan::output()];
+}
+
 // No real child process in this file: an unmatched command fails the test.
 beforeEach(fn () => Process::preventStrayProcesses());
 
@@ -725,11 +738,12 @@ it('does not name --socket when the TCP URL is set outside the env file, as the 
     outsideEnv('CODEMODE_WORKERD_URL', 'http://127.0.0.1:8787');
     setupApp();
 
-    $this->artisan('codemode:install workerd --no-interaction')
-        ->doesntExpectOutputToContain('codemode:install workerd --socket')
-        ->expectsOutputToContain('set CODEMODE_WORKERD_URL to a unix:// path where it is set')
-        ->expectsOutputToContain('php artisan codemode:install workerd --no-bwrap')
-        ->assertExitCode(1);
+    [$code, $output] = artisanOutput('codemode:install workerd --no-interaction');
+
+    expect($code)->toBe(1, $output)
+        ->and($output)->not->toContain('codemode:install workerd --socket')
+        ->and($output)->toContain('set CODEMODE_WORKERD_URL to a unix:// path where it is set')
+        ->and($output)->toContain('php artisan codemode:install workerd --no-bwrap');
 });
 
 it('with --socket, warns that a URL from outside the env file wins, and keeps bwrap off', function () {
@@ -948,10 +962,11 @@ it('says that each deploy must run the install after composer install', function
     processCheck();
     setupApp();
 
-    $this->artisan('codemode:install process --no-interaction')
-        ->expectsOutputToContain('after composer install')
-        ->expectsOutputToContain('php artisan codemode:install process --no-interaction')
-        ->assertExitCode(0);
+    [$code, $output] = artisanOutput('codemode:install process --no-interaction');
+
+    expect($code)->toBe(0, $output)
+        ->and($output)->toContain('after composer install')
+        ->and($output)->toContain('php artisan codemode:install process --no-interaction');
 });
 
 it('runs the engine script of the process package with the arguments after --', function () {
@@ -1006,10 +1021,11 @@ it('with CODEMODE_PROCESS_BINARY set and no --to, checks that engine, does not r
     processCheck('/opt/own/codemode-engine');
     $dir = setupApp("APP_NAME=Laravel\nCODEMODE_PROCESS_BINARY=/opt/own/codemode-engine\n");
 
-    $this->artisan('codemode:install process --no-interaction')
-        ->expectsOutputToContain('/opt/own/codemode-engine')
-        ->expectsOutputToContain('-- --to=/opt/own/codemode-engine')
-        ->assertExitCode(0);
+    [$code, $output] = artisanOutput('codemode:install process --no-interaction');
+
+    expect($code)->toBe(0, $output)
+        ->and($output)->toContain('/opt/own/codemode-engine')
+        ->and($output)->toContain('-- --to=/opt/own/codemode-engine');
 
     Process::assertNothingRan();
     expect(envValue($dir, 'CODEMODE_RUNNER'))->toBe('process');
@@ -1191,12 +1207,13 @@ it('checks the Worker with one GET /health, reports the loader and the cap, and 
     config()->set('codemode.runners.cloudflare.token', $token);
     $dir = setupApp();
 
-    $this->artisan("codemode:install cloudflare {$flags}")
-        ->expectsOutputToContain('loader-4/harness-4')
-        ->expectsOutputToContain('12 of 400')
-        ->doesntExpectOutputToContain($worker['url'])
-        ->doesntExpectOutputToContain($token)
-        ->assertExitCode(0);
+    [$code, $output] = artisanOutput("codemode:install cloudflare {$flags}");
+
+    expect($code)->toBe(0, $output)
+        ->and($output)->toContain('loader-4/harness-4')
+        ->and($output)->toContain('12 of 400')
+        ->and($output)->not->toContain($worker['url'])
+        ->and($output)->not->toContain($token);
 
     Process::assertNothingRan();
     expect(($worker['requests'])())->toBe(['GET /health'])
@@ -1355,13 +1372,14 @@ it('never deploys with no terminal or with --no-interaction: it prints the full 
         app()->bind(CodeMode\Laravel\Console\InstallCommand::class, NoTerminalInstallCommand::class);
     }
 
-    $this->artisan("codemode:install cloudflare {$flags}")
-        ->expectsOutputToContain('The Worker is not deployed')
-        ->expectsOutputToContain('does not deploy')
-        ->expectsOutputToContain('wrangler whoami')
-        ->expectsOutputToContain("CLOUDFLARE_ACCOUNT_ID=ACCOUNT_ID vendor/bin/codemode-cloudflare-deploy --name codemode-runner --env-file {$dir}/.env")
-        ->expectsOutputToContain('Next step: php artisan codemode:install cloudflare')
-        ->assertExitCode(1);
+    [$code, $output] = artisanOutput("codemode:install cloudflare {$flags}");
+
+    expect($code)->toBe(1, $output)
+        ->and($output)->toContain('The Worker is not deployed')
+        ->and($output)->toContain('does not deploy')
+        ->and($output)->toContain('wrangler whoami')
+        ->and($output)->toContain("CLOUDFLARE_ACCOUNT_ID=ACCOUNT_ID vendor/bin/codemode-cloudflare-deploy --name codemode-runner --env-file {$dir}/.env")
+        ->and($output)->toContain('Next step: php artisan codemode:install cloudflare');
 
     Process::assertNothingRan();
     expect(envText($dir))->toBe("APP_NAME=Laravel\n");
@@ -1381,9 +1399,9 @@ it('at a terminal, finds wrangler, asks, deploys after a yes, then checks the Wo
     $this->artisan('codemode:install cloudflare')
         ->expectsQuestion('Worker name (it must start with codemode-)', 'codemode-shop')
         ->expectsQuestion('Daily cap: Dynamic Worker starts in one UTC day', '300')
-        ->expectsOutputToContain('a public Worker named codemode-shop on the Cloudflare account with the ID 012345...')
+        // One expectation: in Laravel 12, one output line meets only one expectsOutputToContain.
+        ->expectsOutputToContain('a public Worker named codemode-shop on the Cloudflare account with the ID 012345... The account needs the Workers Paid plan.')
         ->doesntExpectOutputToContain('Acme')
-        ->expectsOutputToContain('Workers Paid plan')
         ->expectsConfirmation('Deploy the Worker now?', 'yes')
         ->expectsOutputToContain('loader-4/harness-4')
         ->doesntExpectOutputToContain('0123456789abcdef0123456789abcdef')
