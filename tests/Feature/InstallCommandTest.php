@@ -2,14 +2,18 @@
 
 declare(strict_types=1);
 
+use CodeMode\Exceptions\RunnerUnavailable;
 use CodeMode\Laravel\Console\InstallCommand;
 use CodeMode\Laravel\Facades\Runner;
 use CodeMode\Laravel\Tests\Fixtures\NoTerminalInstallCommand;
 use CodeMode\Laravel\Tests\Fixtures\StaticRunner;
 use CodeMode\Laravel\Tests\Fixtures\ThirdPartyFactory;
 use CodeMode\Laravel\Tests\Fixtures\ThrowingRunner;
+use CodeMode\RunnerFault;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Process;
+use PHPUnit\Framework\AssertionFailedError;
 
 /** The fake answers of the workerd setup script: --install, and --check --bwrap. */
 function fakeWorkerdScript(int $install = 0, int $bwrap = 0): void
@@ -44,13 +48,14 @@ function artisanOutput(string $command): array
     test()->withoutMockingConsoleOutput();
     $code = test()->artisan($command);
 
-    return [$code, Illuminate\Support\Facades\Artisan::output()];
+    return [$code, Artisan::output()];
 }
 
 // No real child process in this file: an unmatched command fails the test.
 beforeEach(fn () => Process::preventStrayProcesses());
 
 afterEach(function () {
+    restorePath();
     removeSetupApps();
     removeOutsideEnv();
 });
@@ -123,7 +128,7 @@ it('does not run composer when there is no terminal, also without --no-interacti
     withDrivers(['interpreter']);
     Process::fake();
     setupApp();
-    app()->bind(CodeMode\Laravel\Console\InstallCommand::class, NoTerminalInstallCommand::class);
+    app()->bind(InstallCommand::class, NoTerminalInstallCommand::class);
 
     $this->artisan('codemode:install workerd')
         ->expectsOutputToContain('composer require codemode/runner-workerd')
@@ -146,20 +151,33 @@ it('goes on with the runner of the choice after composer', function () {
         && array_slice($p->command, 2) === ['codemode:install', 'process', '--no-interaction'], 1);
 });
 
-it('says that the sandbox runner is not released yet when its package is missing, and runs no Composer', function (string $flags) {
-    withDrivers(['interpreter']);
+it('prints the composer line and exits 1 when the sandbox package is not installed, as for each other runner', function () {
+    withDrivers(['interpreter', 'process']);
     Process::fake();
     $dir = setupApp();
 
-    $this->artisan("codemode:install sandbox {$flags}")
-        ->expectsOutputToContain('The sandbox runner is not released yet')
-        ->expectsOutputToContain('The released runners: interpreter, process, workerd, cloudflare.')
-        ->doesntExpectOutputToContain('composer require')
+    $this->artisan('codemode:install sandbox --no-interaction')
+        ->expectsOutputToContain('The sandbox runner needs the package codemode/runner-sandbox.')
+        ->expectsOutputToContain('composer require codemode/runner-sandbox')
         ->assertExitCode(1);
 
     Process::assertNothingRan();
     expect(envText($dir))->toBe("APP_NAME=Laravel\n");
-})->with(['terminal' => '', '--no-interaction' => '--no-interaction']);
+});
+
+it('asks to run composer for the sandbox package in an interactive terminal', function () {
+    withDrivers(['interpreter', 'process']);
+    Process::fake(['*' => Process::result('done')]);
+    setupApp();
+
+    $this->artisan('codemode:install sandbox')
+        ->expectsConfirmation('Install codemode/runner-sandbox with Composer?', 'yes')
+        ->assertExitCode(0);
+
+    Process::assertRanTimes(fn (PendingProcess $p) => $p->command === ['composer', 'require', 'codemode/runner-sandbox'], 1);
+    Process::assertRanTimes(fn (PendingProcess $p) => is_array($p->command)
+        && array_slice($p->command, 2) === ['codemode:install', 'sandbox', '--no-interaction'], 1);
+});
 
 it('does not run composer when the answer is no', function () {
     withDrivers(['interpreter']);
@@ -199,7 +217,7 @@ it('never prints the token', function () {
     $output = '';
     $this->withoutMockingConsoleOutput();
     $code = $this->artisan('codemode:install workerd --no-interaction');
-    $output = Illuminate\Support\Facades\Artisan::output();
+    $output = Artisan::output();
 
     $token = (string) envValue($dir, 'CODEMODE_WORKERD_TOKEN');
     expect($code)->toBe(0)
@@ -417,7 +435,7 @@ it('prints the warning about a cached config once, after the env lines', functio
     try {
         $this->withoutMockingConsoleOutput();
         $code = $this->artisan('codemode:install workerd --force --no-interaction');
-        $output = Illuminate\Support\Facades\Artisan::output();
+        $output = Artisan::output();
     } finally {
         unset($_SERVER['APP_CONFIG_CACHE']);
     }
@@ -450,7 +468,7 @@ function bwrapCheckRan(): bool
         Process::assertRan(fn (PendingProcess $p) => is_array($p->command) && array_slice($p->command, -2) === ['--check', '--bwrap']);
 
         return true;
-    } catch (PHPUnit\Framework\AssertionFailedError) {
+    } catch (AssertionFailedError) {
         return false;
     }
 }
@@ -531,7 +549,7 @@ it('with no terminal, fails when bwrap cannot run, also without --no-interaction
     withDrivers(['interpreter', 'workerd']);
     fakeWorkerdScript(bwrap: 2);
     $dir = setupApp();
-    app()->bind(CodeMode\Laravel\Console\InstallCommand::class, NoTerminalInstallCommand::class);
+    app()->bind(InstallCommand::class, NoTerminalInstallCommand::class);
 
     $this->artisan('codemode:install workerd')
         ->expectsOutputToContain('--no-bwrap')
@@ -937,7 +955,7 @@ function processCheck(?string $binary = null, string $fault = 'no engine at the 
 {
     Runner::extend('process', fn (array $block) => ($block['binary'] ?? null) === $binary
         ? new StaticRunner
-        : new ThrowingRunner(new CodeMode\Exceptions\RunnerUnavailable('process', CodeMode\RunnerFault::NotInstalled, $fault)));
+        : new ThrowingRunner(new RunnerUnavailable('process', RunnerFault::NotInstalled, $fault)));
 }
 
 it('runs the engine script also when the process runner works, so that an upgrade replaces an older engine', function () {
@@ -1111,38 +1129,301 @@ it('gives the form of the arguments after a failure only when no arguments were 
     'arguments' => [['--from=/tmp/engine'], "codemode-engine-install: cannot read /tmp/engine. Run codemode-engine-install --from=<file>.\n", false],
 ]);
 
-it('builds the sandbox image with the script of the sandbox package and the provider of the config', function () {
-    withDrivers(['interpreter', 'process', 'sandbox']);
-    config()->set('codemode.runners.sandbox.provider', 'podman');
-    Process::fake(['*' => Process::result("Built codemode-sandbox:0.1\n")]);
-    // No image before the build; the image works after it.
+// sandbox. No test runs docker or podman: PATH holds fake commands, and the runner is a fake.
+
+/**
+ * PATH with only fake commands of these names, so that the docker and podman
+ * checks find what the test wants. restorePath() puts the old PATH back.
+ *
+ * @param  list<string>  $names
+ */
+function fakePath(array $names): void
+{
+    $dir = setupBase().'/fp'.bin2hex(random_bytes(3));
+    mkdir($dir, 0700, true);
+    $GLOBALS['codemodeSetupDirs'][] = $dir;
+
+    foreach ($names as $name) {
+        file_put_contents("{$dir}/{$name}", "#!/bin/sh\nexit 9\n");
+        chmod("{$dir}/{$name}", 0755);
+    }
+
+    if (! array_key_exists('codemodeOldPath', $GLOBALS)) {
+        $GLOBALS['codemodeOldPath'] = getenv('PATH');
+    }
+    putenv("PATH={$dir}");
+}
+
+function restorePath(): void
+{
+    if (array_key_exists('codemodeOldPath', $GLOBALS)) {
+        $old = $GLOBALS['codemodeOldPath'];
+        putenv($old === false ? 'PATH' : "PATH={$old}");
+        unset($GLOBALS['codemodeOldPath']);
+    }
+}
+
+/** A sandbox runner that has no image before the build and works after it. */
+function sandboxAfterBuild(): void
+{
     $builds = 0;
     Runner::extend('sandbox', function () use (&$builds) {
         return $builds++ === 0
-            ? new ThrowingRunner(new CodeMode\Exceptions\RunnerUnavailable('sandbox', CodeMode\RunnerFault::NotInstalled, 'no image'))
+            ? new ThrowingRunner(new RunnerUnavailable('sandbox', RunnerFault::NotInstalled, 'no image'))
             : new StaticRunner;
     });
+}
+
+/**
+ * Fake answers of the engine script and the image script. Returns the script
+ * names in the order in which they ran.
+ *
+ * @return ArrayObject<int, string>
+ */
+function fakeSandboxScripts(int $engine = 0, string $engineError = '', int $image = 0): ArrayObject
+{
+    $ran = new ArrayObject;
+
+    Process::fake(['*' => function (PendingProcess $p) use ($ran, $engine, $engineError, $image) {
+        $script = is_array($p->command) ? basename((string) ($p->command[1] ?? '')) : '';
+        $ran[] = $script;
+
+        return match ($script) {
+            'codemode-engine-install' => Process::result(
+                output: $engine === 0 ? "codemode-engine 0.1.0 is already installed. Nothing to download.\n" : '',
+                errorOutput: $engineError,
+                exitCode: $engine,
+            ),
+            'codemode-sandbox-image' => Process::result(output: $image === 0 ? "Built codemode-sandbox:0.1\n" : '', errorOutput: $image === 0 ? '' : "codemode-sandbox-image: podman build failed (exit 125).\n", exitCode: $image),
+            default => Process::result(exitCode: 99),
+        };
+    }]);
+
+    return $ran;
+}
+
+it('installs the engine first, then builds the sandbox image with the provider of the config', function () {
+    withDrivers(['interpreter', 'process', 'sandbox']);
+    config()->set('codemode.runners.sandbox.provider', 'podman');
+    fakePath(['podman']);
+    $ran = fakeSandboxScripts();
+    sandboxAfterBuild();
     $dir = setupApp();
 
     $this->artisan('codemode:install sandbox --no-interaction')
+        ->expectsOutputToContain('The sandbox image needs the static musl engine of codemode/runner-process.')
         ->expectsOutputToContain('Built codemode-sandbox:0.1')
+        ->assertExitCode(0);
+
+    Process::assertRan(fn (PendingProcess $p) => $p->command === [PHP_BINARY, "{$dir}/vendor/bin/codemode-engine-install"]);
+    Process::assertRan(fn (PendingProcess $p) => $p->command === [PHP_BINARY, "{$dir}/vendor/bin/codemode-sandbox-image", '--build', '--provider=podman']);
+    expect($ran->getArrayCopy())->toBe(['codemode-engine-install', 'codemode-sandbox-image'])
+        ->and(envValue($dir, 'CODEMODE_RUNNER'))->toBe('sandbox');
+});
+
+it('only writes the runner line when the sandbox runner works already', function () {
+    withDrivers(['interpreter', 'process', 'sandbox']);
+    fakePath([]);
+    Process::fake();
+    Runner::extend('sandbox', fn () => new StaticRunner);
+    $dir = setupApp();
+
+    $this->artisan('codemode:install sandbox --no-interaction')
+        ->expectsOutputToContain('The sandbox runner works. The image is installed.')
+        ->assertExitCode(0);
+
+    Process::assertNothingRan();
+    expect(envValue($dir, 'CODEMODE_RUNNER'))->toBe('sandbox');
+});
+
+it('exits 1, runs no script and writes nothing when neither docker nor podman is in PATH', function (string $flags) {
+    withDrivers(['interpreter', 'process', 'sandbox']);
+    fakePath([]);
+    Process::fake();
+    sandboxAfterBuild();
+    $dir = setupApp();
+
+    $this->artisan("codemode:install sandbox {$flags}")
+        ->expectsOutputToContain('The sandbox runner needs docker or podman, and neither is in PATH.')
+        ->expectsOutputToContain('Install docker or podman, then run this command again.')
+        ->expectsOutputToContain('CODEMODE_RUNNER is not written')
+        ->assertExitCode(1);
+
+    Process::assertNothingRan();
+    expect(envText($dir))->toBe("APP_NAME=Laravel\n");
+})->with(['terminal' => '', '--no-interaction' => '--no-interaction']);
+
+it('names the other provider when only it is in PATH', function () {
+    withDrivers(['interpreter', 'process', 'sandbox']);
+    fakePath(['podman']);
+    Process::fake();
+    sandboxAfterBuild();
+    $dir = setupApp();
+
+    $this->artisan('codemode:install sandbox --no-interaction')
+        ->expectsOutputToContain('The sandbox runner uses docker, and docker is not in PATH.')
+        ->expectsOutputToContain('set CODEMODE_SANDBOX_PROVIDER=podman')
+        ->assertExitCode(1);
+
+    Process::assertNothingRan();
+    expect(envText($dir))->toBe("APP_NAME=Laravel\n");
+});
+
+it('exits 1, does not build the image and writes nothing when the engine script fails', function (string $flags, string $error, string $next) {
+    withDrivers(['interpreter', 'process', 'sandbox']);
+    fakePath(['docker']);
+    $ran = fakeSandboxScripts(engine: 1, engineError: $error);
+    sandboxAfterBuild();
+    $dir = setupApp();
+
+    $this->artisan("codemode:install sandbox {$flags}")
+        ->expectsOutputToContain('vendor/bin/codemode-engine-install failed (exit status 1).')
+        ->expectsOutputToContain($next)
+        ->expectsOutputToContain('CODEMODE_RUNNER is not written')
+        ->assertExitCode(1);
+
+    expect($ran->getArrayCopy())->toBe(['codemode-engine-install'])
+        ->and(envText($dir))->toBe("APP_NAME=Laravel\n");
+})->with([
+    'no network, terminal' => ['', "codemode-engine-install: no release asset (HTTP 404). Run codemode-engine-install --from=<file>.\n", 'php artisan codemode:install process -- --from=<path>, then run php artisan codemode:install sandbox again.'],
+    'no build for the platform, --no-interaction' => ['--no-interaction', "codemode-engine-install: codemode-engine 0.1.0 has no build for macOS aarch64.\n", 'Install the engine with php artisan codemode:install process, then run php artisan codemode:install sandbox again.'],
+]);
+
+it('runs no engine script when the arguments name an engine for the image', function () {
+    withDrivers(['interpreter', 'process', 'sandbox']);
+    fakePath(['docker']);
+    $ran = fakeSandboxScripts();
+    // With arguments, the install does not check the runner before the build.
+    Runner::extend('sandbox', fn () => new StaticRunner);
+    $dir = setupApp();
+
+    $this->artisan('codemode:install', ['runner' => 'sandbox', 'args' => ['--build', '--engine=/opt/codemode-engine-musl'], '--no-interaction' => true])
+        ->assertExitCode(0);
+
+    Process::assertRan(fn (PendingProcess $p) => $p->command === [PHP_BINARY, "{$dir}/vendor/bin/codemode-sandbox-image", '--build', '--engine=/opt/codemode-engine-musl', '--provider=docker']);
+    expect($ran->getArrayCopy())->toBe(['codemode-sandbox-image'])
+        ->and(envValue($dir, 'CODEMODE_RUNNER'))->toBe('sandbox');
+});
+
+it('gives the image script the provider of the config when the arguments have no --provider', function () {
+    // The script builds with docker when it gets no --provider. The runner uses the provider of
+    // the block, so an image of the other program does not help it.
+    withDrivers(['interpreter', 'process', 'sandbox']);
+    config()->set('codemode.runners.sandbox.provider', 'podman');
+    fakePath(['podman']);
+    fakeSandboxScripts();
+    // With arguments, the install does not check the runner before the build.
+    Runner::extend('sandbox', fn () => new StaticRunner);
+    $dir = setupApp();
+
+    $this->artisan('codemode:install', ['runner' => 'sandbox', 'args' => ['--build'], '--no-interaction' => true])
         ->assertExitCode(0);
 
     Process::assertRan(fn (PendingProcess $p) => $p->command === [PHP_BINARY, "{$dir}/vendor/bin/codemode-sandbox-image", '--build', '--provider=podman']);
     expect(envValue($dir, 'CODEMODE_RUNNER'))->toBe('sandbox');
 });
 
+it('passes a --provider argument that is the provider of the config as it is', function () {
+    withDrivers(['interpreter', 'process', 'sandbox']);
+    config()->set('codemode.runners.sandbox.provider', 'podman');
+    fakePath(['podman']);
+    fakeSandboxScripts();
+    // With arguments, the install does not check the runner before the build.
+    Runner::extend('sandbox', fn () => new StaticRunner);
+    $dir = setupApp();
+
+    $this->artisan('codemode:install', ['runner' => 'sandbox', 'args' => ['--provider=podman', '--build'], '--no-interaction' => true])
+        ->assertExitCode(0);
+
+    Process::assertRan(fn (PendingProcess $p) => $p->command === [PHP_BINARY, "{$dir}/vendor/bin/codemode-sandbox-image", '--provider=podman', '--build']);
+    expect(envValue($dir, 'CODEMODE_RUNNER'))->toBe('sandbox');
+});
+
+it('exits 1, runs no script and names CODEMODE_SANDBOX_PROVIDER when --provider is not the provider of the config', function (array $path) {
+    // The runner uses the provider of the block. A build with the other program and a check with
+    // the provider of the block gave a wrong cause, or wrote CODEMODE_RUNNER=sandbox for a runner
+    // that uses another image than the one that was built.
+    withDrivers(['interpreter', 'process', 'sandbox']);
+    fakePath($path);
+    $ran = fakeSandboxScripts();
+    sandboxAfterBuild();
+    $dir = setupApp();
+
+    $this->artisan('codemode:install', ['runner' => 'sandbox', 'args' => ['--build', '--provider=podman'], '--no-interaction' => true])
+        ->expectsOutputToContain('The sandbox runner uses docker (the provider of the sandbox block), and the arguments name --provider=podman.')
+        ->expectsOutputToContain('set CODEMODE_SANDBOX_PROVIDER=podman, then run php artisan codemode:install sandbox again.')
+        ->expectsOutputToContain('CODEMODE_RUNNER is not written')
+        ->assertExitCode(1);
+
+    expect($ran->getArrayCopy())->toBe([])
+        ->and(envText($dir))->toBe("APP_NAME=Laravel\n");
+})->with([
+    'both programs in PATH' => [['docker', 'podman']],
+    'only podman in PATH' => [['podman']],
+    'only docker in PATH' => [['docker']],
+]);
+
+it('gives the composer line of the process package when it is not installed', function () {
+    withDrivers(['interpreter', 'sandbox']);
+    fakePath(['docker']);
+    Process::fake();
+    sandboxAfterBuild();
+    $dir = setupApp();
+
+    $this->artisan('codemode:install sandbox --no-interaction')
+        ->expectsOutputToContain('composer require codemode/runner-process')
+        ->assertExitCode(1);
+
+    Process::assertNothingRan();
+    expect(envText($dir))->toBe("APP_NAME=Laravel\n");
+});
+
+it('exits 1 and writes no runner line when the image script fails', function () {
+    withDrivers(['interpreter', 'process', 'sandbox']);
+    fakePath(['podman']);
+    config()->set('codemode.runners.sandbox.provider', 'podman');
+    fakeSandboxScripts(image: 1);
+    sandboxAfterBuild();
+    $dir = setupApp();
+
+    $this->artisan('codemode:install sandbox --no-interaction')
+        ->expectsOutputToContain('vendor/bin/codemode-sandbox-image failed (exit status 1).')
+        ->expectsOutputToContain('CODEMODE_RUNNER is not written')
+        ->assertExitCode(1);
+
+    expect(envText($dir))->toBe("APP_NAME=Laravel\n");
+});
+
 it('exits 1 and writes no runner line when the sandbox runner does not run after the build (an image of another tag)', function () {
     withDrivers(['interpreter', 'process', 'sandbox']);
     config()->set('codemode.runners.sandbox.image', 'codemode-sandbox:1.0');
-    Process::fake(['*' => Process::result("Built codemode-sandbox:0.1\n")]);
-    Runner::extend('sandbox', fn () => new ThrowingRunner(new CodeMode\Exceptions\RunnerUnavailable('sandbox', CodeMode\RunnerFault::NotInstalled, 'no image codemode-sandbox:1.0')));
+    fakePath(['docker']);
+    fakeSandboxScripts();
+    Runner::extend('sandbox', fn () => new ThrowingRunner(new RunnerUnavailable('sandbox', RunnerFault::NotInstalled, 'no image codemode-sandbox:1.0')));
     $dir = setupApp();
 
     $this->artisan('codemode:install sandbox --no-interaction')
         ->expectsOutputToContain('The image is built, but "return 1" does not run on the sandbox runner.')
         ->expectsOutputToContain('no image codemode-sandbox:1.0')
         ->expectsOutputToContain('The sandbox block names the image codemode-sandbox:1.0 (CODEMODE_SANDBOX_IMAGE).')
+        ->expectsOutputToContain('CODEMODE_RUNNER is not written')
+        ->assertExitCode(1);
+
+    expect(envValue($dir, 'CODEMODE_RUNNER'))->toBeNull();
+});
+
+it('does not name CODEMODE_SANDBOX_IMAGE when the block names the image that the script builds', function () {
+    withDrivers(['interpreter', 'process', 'sandbox']);
+    config()->set('codemode.runners.sandbox.image', CodeMode\Sandbox\Image::TAG);
+    fakePath(['docker']);
+    fakeSandboxScripts();
+    Runner::extend('sandbox', fn () => new ThrowingRunner(new RunnerUnavailable('sandbox', RunnerFault::Unreachable, 'cannot run docker: it is not found in PATH')));
+    $dir = setupApp();
+
+    $this->artisan('codemode:install sandbox --no-interaction')
+        ->expectsOutputToContain('The image is built, but "return 1" does not run on the sandbox runner.')
+        ->expectsOutputToContain('cannot run docker: it is not found in PATH')
+        ->doesntExpectOutputToContain('Make them the same')
         ->expectsOutputToContain('CODEMODE_RUNNER is not written')
         ->assertExitCode(1);
 
@@ -1316,7 +1597,7 @@ function installWithCachedConfig(string $dir): array
         test()->withoutMockingConsoleOutput();
         $code = test()->artisan('codemode:install cloudflare --no-interaction');
 
-        return [$code, Illuminate\Support\Facades\Artisan::output()];
+        return [$code, Artisan::output()];
     } finally {
         unset($_SERVER['APP_CONFIG_CACHE']);
     }
@@ -1369,7 +1650,7 @@ it('never deploys with no terminal or with --no-interaction: it prints the full 
     Process::fake();
     $dir = setupApp();
     if (! $terminal) {
-        app()->bind(CodeMode\Laravel\Console\InstallCommand::class, NoTerminalInstallCommand::class);
+        app()->bind(InstallCommand::class, NoTerminalInstallCommand::class);
     }
 
     [$code, $output] = artisanOutput("codemode:install cloudflare {$flags}");
@@ -1636,7 +1917,7 @@ it('sets the runner line of a third-party runner with no install script', functi
 });
 
 it('tests only stdin for a terminal, also in the tests of an app', function () {
-    $command = new class extends CodeMode\Laravel\Console\InstallCommand
+    $command = new class extends InstallCommand
     {
         public function terminal(): bool
         {

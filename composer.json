@@ -99,7 +99,8 @@
     "suggest": {
         "codemode/runner-process": "The process runner: the codemode-engine binary in a child process with no permissions.",
         "codemode/runner-workerd": "The workerd runner: a V8 isolate in a local workerd sidecar.",
-        "codemode/runner-cloudflare": "The Cloudflare runner: a V8 isolate in a Cloudflare Dynamic Worker."
+        "codemode/runner-cloudflare": "The Cloudflare runner: a V8 isolate in a Cloudflare Dynamic Worker.",
+        "codemode/runner-sandbox": "The sandbox runner: the codemode-engine binary in a new docker or podman container for each run."
     },
     "autoload": {
         "psr-4": {

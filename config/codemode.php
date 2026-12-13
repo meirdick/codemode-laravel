@@ -83,8 +83,9 @@ return [
             'worker' => env('CODEMODE_CLOUDFLARE_WORKER'), // the Worker name, for the deploy command of a fault text
         ],
 
-        // codemode/runner-sandbox is not released yet. With the package:
-        // php artisan codemode:install sandbox
+        // composer require codemode/runner-sandbox; php artisan codemode:install sandbox
+        // (it installs the engine of codemode/runner-process, builds the image
+        // with docker or podman, and checks one run)
         'sandbox' => [
             'driver' => 'sandbox',
             'provider' => env('CODEMODE_SANDBOX_PROVIDER', 'docker'), // docker | podman

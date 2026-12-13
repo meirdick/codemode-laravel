@@ -33,14 +33,6 @@ class DriverRegistry
         'sandbox' => ['package' => 'codemode/runner-sandbox', 'factory' => 'CodeMode\Sandbox\SandboxRunnerFactory', 'script' => 'codemode-sandbox-image'],
     ];
 
-    /**
-     * Drivers of FIXED whose package is not released yet (not on Packagist):
-     * no command offers `composer require` for them.
-     *
-     * @var list<string>
-     */
-    public const UNRELEASED = ['sandbox'];
-
     /** The manifest key of a runner package. */
     public const MANIFEST_KEY = 'codemode-runners';
 
@@ -96,7 +88,7 @@ class DriverRegistry
         $packages = $declared[$name] ?? [];
 
         if (count($packages) > 1) {
-            throw new RunnerUnavailable($name, RunnerFault::Misconfigured, "the packages ".implode(' and ', array_keys($packages))." both declare the driver \"{$name}\" in extra.laravel.".self::MANIFEST_KEY.'. Remove one of them, or add one to dont-discover.');
+            throw new RunnerUnavailable($name, RunnerFault::Misconfigured, 'the packages '.implode(' and ', array_keys($packages))." both declare the driver \"{$name}\" in extra.laravel.".self::MANIFEST_KEY.'. Remove one of them, or add one to dont-discover.');
         }
 
         if ($packages === []) {
@@ -139,29 +131,12 @@ class DriverRegistry
     public static function notInstalled(string $name, ?Driver $driver = null): RunnerUnavailable
     {
         $detail = match (true) {
-            $driver !== null && $driver->source === Driver::FIXED && self::unreleased($driver) => "the driver \"{$name}\" needs the package {$driver->package}, which is not released yet. The released runners: ".implode(', ', self::released()).'.',
             $driver !== null && $driver->source === Driver::FIXED => "the driver \"{$name}\" needs the package {$driver->package}. Run: composer require {$driver->package}",
             $driver !== null => "the package {$driver->package} declares the driver \"{$name}\", but its factory class ".($driver->factory ?? '(none)').' does not exist.',
             default => "no installed package declares the driver \"{$name}\" in extra.laravel.".self::MANIFEST_KEY.', and no code registers it with Runner::extend().',
         };
 
         return new RunnerUnavailable($name, RunnerFault::NotInstalled, $detail);
-    }
-
-    /** Is the package of a fixed driver not released yet? */
-    public static function unreleased(Driver $driver): bool
-    {
-        return $driver->source === Driver::FIXED && in_array($driver->name, self::UNRELEASED, true);
-    }
-
-    /**
-     * The drivers of FIXED whose package is released.
-     *
-     * @return list<string>
-     */
-    public static function released(): array
-    {
-        return array_values(array_diff(array_keys(self::FIXED), self::UNRELEASED));
     }
 
     /**

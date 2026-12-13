@@ -2,12 +2,17 @@
 
 declare(strict_types=1);
 
+use CodeMode\Contracts\CodeRunner;
+use CodeMode\Exceptions\RunnerUnavailable;
 use CodeMode\Laravel\Drivers\DriverRegistry;
 use CodeMode\Laravel\Facades\Runner;
 use CodeMode\Laravel\RunnerManager;
 use CodeMode\Laravel\Tests\Fixtures\FakeManifest;
 use CodeMode\Laravel\Tests\Fixtures\StaticRunner;
 use CodeMode\Laravel\Tests\Fixtures\ThirdPartyFactory;
+use CodeMode\Laravel\Tests\Fixtures\ThrowingRunner;
+use CodeMode\RunnerFault;
+use Illuminate\Contracts\Container\Container;
 
 /**
  * The fixed map with only the listed drivers installed.
@@ -36,7 +41,7 @@ it('passes a new install with the five published blocks: only the interpreter in
         ->expectsOutputToContain('not installed (composer require codemode/runner-process)')
         ->expectsOutputToContain('not installed (composer require codemode/runner-workerd)')
         ->expectsOutputToContain('not installed (composer require codemode/runner-cloudflare)')
-        ->expectsOutputToContain('not installed (codemode/runner-sandbox is not released yet)')
+        ->expectsOutputToContain('not installed (composer require codemode/runner-sandbox)')
         ->assertExitCode(0);
 });
 
@@ -47,6 +52,9 @@ it('counts a missing driver as a fault with --all', function () {
         ->expectsOutputToContain('not_installed')
         ->expectsOutputToContain('setup: composer require codemode/runner-process')
         ->expectsOutputToContain('setup: vendor/bin/codemode-engine-install')
+        ->expectsOutputToContain('setup: composer require codemode/runner-sandbox')
+        ->expectsOutputToContain('setup: php artisan codemode:install sandbox')
+        ->doesntExpectOutputToContain('setup: vendor/bin/codemode-sandbox-image')
         ->assertExitCode(1);
 });
 
@@ -89,7 +97,9 @@ it('exits 1 for an installed runner whose block is not valid', function () {
 
     $this->artisan('codemode:runners')
         ->expectsOutputToContain('cause: The sandbox runner is unavailable (misconfigured)')
-        ->expectsOutputToContain('setup: vendor/bin/codemode-sandbox-image')
+        // The Laravel step, not the bare image script: without --build it exits 1.
+        ->expectsOutputToContain('setup: php artisan codemode:install sandbox')
+        ->doesntExpectOutputToContain('setup: vendor/bin/codemode-sandbox-image')
         ->assertExitCode(1);
 
     $this->artisan('codemode:runners')->expectsOutputToContain('CODEMODE_SANDBOX_PROVIDER')->assertExitCode(1);
@@ -223,12 +233,12 @@ function spyManager(array $refuse = []): RunnerManager
         /** @var list<string|null> */
         public array $built = [];
 
-        public function __construct(Illuminate\Contracts\Container\Container $container, private array $refuse)
+        public function __construct(Container $container, private array $refuse)
         {
             parent::__construct($container);
         }
 
-        public function runner(?string $name = null): CodeMode\Contracts\CodeRunner
+        public function runner(?string $name = null): CodeRunner
         {
             $this->built[] = $name;
 
@@ -336,18 +346,18 @@ it('names codemode:install cloudflare for a default cloudflare runner with no UR
 
 // The setup lines of a cloudflare fault: a command that is safe to follow
 
-function cloudflareFault(CodeMode\RunnerFault $reason, string $cause = 'the cause'): void
+function cloudflareFault(RunnerFault $reason, string $cause = 'the cause'): void
 {
     installOnly(['interpreter', 'cloudflare']);
     config()->set('codemode.runners.cloudflare.url', 'https://codemode-shop.example.workers.dev');
     config()->set('codemode.runners.cloudflare.token', str_repeat('b', 64));
-    Runner::extend('cloudflare', fn () => new CodeMode\Laravel\Tests\Fixtures\ThrowingRunner(
-        new CodeMode\Exceptions\RunnerUnavailable('cloudflare', $reason, $cause),
+    Runner::extend('cloudflare', fn () => new ThrowingRunner(
+        new RunnerUnavailable('cloudflare', $reason, $cause),
     ));
 }
 
 it('names a deploy with a new token, not --keep-token, for a Worker with no RUNNER_TOKEN (HTTP 503)', function () {
-    cloudflareFault(CodeMode\RunnerFault::Misconfigured, 'The loader has no RUNNER_TOKEN and refuses every run (HTTP 503).');
+    cloudflareFault(RunnerFault::Misconfigured, 'The loader has no RUNNER_TOKEN and refuses every run (HTTP 503).');
     $env = app()->environmentFilePath();
 
     $this->artisan('codemode:runners')
@@ -358,7 +368,7 @@ it('names a deploy with a new token, not --keep-token, for a Worker with no RUNN
 });
 
 it('names the Worker of the URL and the env file after an auth fault, and never the bare deploy script', function () {
-    cloudflareFault(CodeMode\RunnerFault::Auth);
+    cloudflareFault(RunnerFault::Auth);
     $env = app()->environmentFilePath();
 
     $this->artisan('codemode:runners')
@@ -369,7 +379,7 @@ it('names the Worker of the URL and the env file after an auth fault, and never 
 });
 
 it('names --keep-token and the Worker of the URL after a misconfigured fault of the loader version', function () {
-    cloudflareFault(CodeMode\RunnerFault::Misconfigured, 'The loader speaks loader-3/harness-3, this runner needs loader-4/harness-4. Update the loader: vendor/bin/codemode-cloudflare-deploy --keep-token --name codemode-shop (with CLOUDFLARE_ACCOUNT_ID set).');
+    cloudflareFault(RunnerFault::Misconfigured, 'The loader speaks loader-3/harness-3, this runner needs loader-4/harness-4. Update the loader: vendor/bin/codemode-cloudflare-deploy --keep-token --name codemode-shop (with CLOUDFLARE_ACCOUNT_ID set).');
 
     $this->artisan('codemode:runners')
         ->expectsOutputToContain('vendor/bin/codemode-cloudflare-deploy --keep-token --name codemode-shop --env-file')
@@ -377,7 +387,7 @@ it('names --keep-token and the Worker of the URL after a misconfigured fault of 
 });
 
 it('gives a name that the deploy script refuses when the URL names no Worker', function () {
-    cloudflareFault(CodeMode\RunnerFault::Auth);
+    cloudflareFault(RunnerFault::Auth);
     config()->set('codemode.runners.cloudflare.url', 'https://runner.example.com');
 
     $this->artisan('codemode:runners')
@@ -387,7 +397,7 @@ it('gives a name that the deploy script refuses when the URL names no Worker', f
 
 // A redeploy line only for a fault that a redeploy fixes (the fresh-app check of 2026-12-13)
 
-it('names no redeploy for a fault that a redeploy does not fix, and names its own fix', function (CodeMode\RunnerFault $reason, string $cause, string $fix) {
+it('names no redeploy for a fault that a redeploy does not fix, and names its own fix', function (RunnerFault $reason, string $cause, string $fix) {
     cloudflareFault($reason, $cause);
 
     $this->artisan('codemode:runners')
@@ -395,13 +405,13 @@ it('names no redeploy for a fault that a redeploy does not fix, and names its ow
         ->doesntExpectOutputToContain('vendor/bin/codemode-cloudflare-deploy')
         ->assertExitCode(1);
 })->with([
-    'max_memory_bytes above the cap' => [CodeMode\RunnerFault::Misconfigured, 'max_memory_bytes is 268435456; the Cloudflare runner takes at most 134217728 (the platform cap is 128 MB for each isolate).', 'CODEMODE_MAX_MEMORY_BYTES'],
-    'a refusal of the platform' => [CodeMode\RunnerFault::Capacity, 'The platform refused to start a Dynamic Worker: Too many dynamic workers.', 'not the daily cap'],
-    'a block that is not valid' => [CodeMode\RunnerFault::Misconfigured, 'the runner cloudflare cannot be built: InvalidArgumentException: The Cloudflare runner needs an https:// URL.', 'CODEMODE_CLOUDFLARE_URL'],
+    'max_memory_bytes above the cap' => [RunnerFault::Misconfigured, 'max_memory_bytes is 268435456; the Cloudflare runner takes at most 134217728 (the platform cap is 128 MB for each isolate).', 'CODEMODE_MAX_MEMORY_BYTES'],
+    'a refusal of the platform' => [RunnerFault::Capacity, 'The platform refused to start a Dynamic Worker: Too many dynamic workers.', 'not the daily cap'],
+    'a block that is not valid' => [RunnerFault::Misconfigured, 'the runner cloudflare cannot be built: InvalidArgumentException: The Cloudflare runner needs an https:// URL.', 'CODEMODE_CLOUDFLARE_URL'],
 ]);
 
 it('names a redeploy with --daily-cap for the daily cap', function () {
-    cloudflareFault(CodeMode\RunnerFault::Capacity, 'The daily cap of 1000 Dynamic Workers is reached for 2026-12-13 (UTC). The operator can raise MAX_DYNAMIC_WORKERS_PER_DAY.');
+    cloudflareFault(RunnerFault::Capacity, 'The daily cap of 1000 Dynamic Workers is reached for 2026-12-13 (UTC). The operator can raise MAX_DYNAMIC_WORKERS_PER_DAY.');
 
     $this->artisan('codemode:runners')
         ->expectsOutputToContain('vendor/bin/codemode-cloudflare-deploy --keep-token --daily-cap N --name codemode-shop --env-file')
@@ -409,7 +419,7 @@ it('names a redeploy with --daily-cap for the daily cap', function () {
 });
 
 it('names the Worker of the env file when the URL names no Worker', function () {
-    cloudflareFault(CodeMode\RunnerFault::Auth);
+    cloudflareFault(RunnerFault::Auth);
     config()->set('codemode.runners.cloudflare.url', 'https://runner.example.com');
     $dir = setupApp("APP_NAME=Laravel\nCODEMODE_CLOUDFLARE_WORKER=codemode-blog\n");
 

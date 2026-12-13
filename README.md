@@ -269,6 +269,8 @@ php artisan codemode:install cloudflare   # at a terminal: offers the deploy, th
 - **No URL and no token, with no terminal or with `--no-interaction`:** it never deploys. It says that the Worker is not deployed, prints the full command (`wrangler whoami` for the account ID, `--name`, `--env-file`) and the next step, and exits 1: a deploy script must not take "not deployed" for "installed". Deploy first, then run the install again.
 - **A cached config:** when the env file has another URL or token than the cached config (for example after a deploy that made a new token), the command checks the lines of the env file and says that the app reads them only after `php artisan config:cache`. With a cached config that has no URL and no token, an env file with both is checked; no deploy is offered.
 - The Worker has no token secret (503): the next step is a deploy that makes a new token (`--name` and `--env-file`), not `--keep-token`. `codemode:runners` gives the same step.
+- **A new token takes some seconds to work.** After its own deploy the command checks the Worker again for up to 30 seconds, also when the Worker refuses the token or says that it has none. When the token still does not work, the command says to run it again, names no second deploy and does not write `CODEMODE_RUNNER`. With no deploy in the same run, the text for a refused or missing token first says to run the command again if the deploy was in the last minute.
+- When the count of the day is at the daily cap, the command warns that the Worker refuses each run until 00:00 UTC, and gives the command that raises the cap.
 - `codemode:runners` and this command give a deploy command only for a fault that a deploy fixes: another loader version (`--keep-token`), the daily cap (`--keep-token --daily-cap N`), no token secret, a refused token. `max_memory_bytes` above 128 MiB names `CODEMODE_MAX_MEMORY_BYTES`, a block that is not valid names the env lines, and a refusal of the platform says to try again later. The Worker name in a command is the name in the URL, else the `CODEMODE_CLOUDFLARE_WORKER` line of the env file, else `NAME` (a word to replace). The log line of a runner fault takes the name from the key `worker` of the block (`CODEMODE_CLOUDFLARE_WORKER`) when the URL names none.
 - When the deploy script fails, the command says that the output of the script tells what changed (the script says so when it has put a new token that it could not write).
 - It never prints the account ID, the URL or the token. The account ID goes to the deploy script in its environment.
@@ -289,15 +291,22 @@ By hand: `CLOUDFLARE_ACCOUNT_ID=<account ID> vendor/bin/codemode-cloudflare-depl
 
 ### sandbox
 
-The engine in a new docker or podman container for each run. `codemode/runner-sandbox` is not released yet (it is not on Packagist). `codemode:install sandbox` without the package says so, names the released runners (`interpreter`, `process`, `workerd`, `cloudflare`) and exits 1; it does not run Composer. `codemode:runners` shows the block as `not installed (codemode/runner-sandbox is not released yet)`. With the package installed (for example from a path repository, as in the demo app), it works as below.
+The engine of `codemode/runner-process` (its static musl build) in a new docker or podman container for each run. Linux x86_64 only.
 
 ```bash
 composer require codemode/runner-sandbox
-php artisan codemode:install process -- --from=<path>   # the engine; the image needs it
 php artisan codemode:install sandbox
 ```
 
-`codemode:install sandbox` runs `return 1` on the sandbox runner. When that fails, it runs `vendor/bin/codemode-sandbox-image --build --provider=<provider of the config>` of the package, and runs `return 1` again. It writes `CODEMODE_RUNNER=sandbox` only when that works; else it exits 1 and names the image of the block (`CODEMODE_SANDBOX_IMAGE`), which must be the image that the script builds (`codemode-sandbox:0.1`). Arguments after `--` take the place of `--build --provider=...`.
+`codemode:install sandbox`:
+
+1. It runs `return 1` on the sandbox runner. When that works and no arguments are given, it writes `CODEMODE_RUNNER=sandbox` and stops.
+2. It checks that the provider (`docker` or `podman`: the `provider` of the block, `CODEMODE_SANDBOX_PROVIDER`) is in `PATH`. When it is not, it exits 1, runs no script and writes nothing. It names the other provider when that one is in `PATH`. The runner uses only the provider of the block. A `--provider=` after `--` with another value stops the command before this step: it exits 1, names `CODEMODE_SANDBOX_PROVIDER` and writes nothing. To use podman, set `CODEMODE_SANDBOX_PROVIDER=podman` in `.env`, then run `php artisan codemode:install sandbox`.
+3. It runs `vendor/bin/codemode-engine-install` of `codemode/runner-process` with no arguments, as `codemode:install process` does. The script installs the static musl engine, or downloads nothing when the engine of this version is in place. It does not write `CODEMODE_RUNNER=process`. When the script fails, the command exits 1 and names `php artisan codemode:install process` (with `-- --from=<path>` when the script names `--from`). With `--engine=<path>` after `--`, it skips this step.
+4. It runs `vendor/bin/codemode-sandbox-image --build --provider=<provider>`, with the provider of the block. Arguments after `--` take the place of `--build`. When they have no `--provider=`, the command adds the provider of the block. No image is published: the script builds `codemode-sandbox:0.1` on this host.
+5. It runs `return 1` again. It writes `CODEMODE_RUNNER=sandbox` only when that works; else it exits 1 and gives the cause. When the block names another image than the image that the script builds (`codemode-sandbox:0.1`), it also names `CODEMODE_SANDBOX_IMAGE`.
+
+The command never asks a question on this path, so `--no-interaction` changes nothing here.
 
 By hand: `vendor/bin/codemode-engine-install`, `vendor/bin/codemode-sandbox-image --build`, then `CODEMODE_RUNNER=sandbox` in `.env`.
 
@@ -409,11 +418,11 @@ php artisan codemode:runners [--all]
 `codemode:install <runner>` sets up one runner. The runners: `interpreter`, `process`, `workerd`, `sandbox`, `cloudflare`, and each driver of an installed runner package.
 
 - It runs the setup script of the runner package as a child process and shows its output. It does not copy what the script does.
-- `interpreter` needs no install step. `process` always runs its script, then runs `return 1`: see "process" above. `sandbox` runs `return 1` first and runs the script only when that fails. `workerd`: see "workerd" above. `cloudflare`: see "cloudflare" above; it deploys only at a terminal, after a yes.
+- `interpreter` needs no install step. `process` always runs its script, then runs `return 1`: see "process" above. `sandbox` runs `return 1` first; when that fails, it checks for docker or podman, runs the engine script of `codemode/runner-process`, then its own script: see "sandbox" above. `workerd`: see "workerd" above. `cloudflare`: see "cloudflare" above; it deploys only at a terminal, after a yes.
 - It writes `CODEMODE_RUNNER` and the runner's own lines to the env file of the app (`environmentFilePath()`). It keeps every other byte and the mode of the file. It writes a new file in the same directory and renames it over the old one, so a crash or a full disk leaves the old file whole. When a rename cannot keep the owner, or cannot replace the file (for example a file that a container mounts on its own), it writes the file in place. A symlinked env file stays a link. With no env file, it writes nothing and prints the lines to set. When the config is cached, it says once, after the env lines, to run `config:cache` again.
 - It ends with the next step: `php artisan codemode:start` for workerd, else `php artisan codemode:runners`.
 - `--socket`, `--force` and `--no-bwrap` are for workerd only. For another runner, it says that they do nothing.
-- No runner named: a choice in an interactive terminal; with `--no-interaction`, exit status 2 and the list. An unknown name: exit status 2 and the list. A missing package: the `composer require` line and exit status 1. A package that is not released yet (`codemode/runner-sandbox`): a text that says so, the released runners, and exit status 1. A script that fails: exit status 1, and the env file does not change.
+- No runner named: a choice in an interactive terminal; with `--no-interaction`, exit status 2 and the list. An unknown name: exit status 2 and the list. A missing package: the `composer require` line and exit status 1. A script that fails: exit status 1, and the env file does not change.
 
 `codemode:start` runs the long-lived process of the default runner, or of `--runner=<name>`, in the foreground. Today only workerd has one. See "workerd" above. `--bwrap` and `--no-bwrap` are for workerd only: for another runner, it says that they do nothing.
 

@@ -13,6 +13,7 @@ use CodeMode\Laravel\Tests\Fixtures\ClosureBridge;
 use CodeMode\Laravel\Tests\Fixtures\FakeManifest;
 use CodeMode\Laravel\Tests\Fixtures\ThirdPartyFactory;
 use CodeMode\RunnerFault;
+use CodeMode\Sandbox\Image;
 use Illuminate\Support\Facades\Exceptions;
 
 /**
@@ -179,7 +180,7 @@ it('turns an unknown key of a project block into misconfigured', function () {
 });
 
 it('has the image tag of the sandbox package as the default image (rule 15.6)', function () {
-    expect(Config::DEFAULTS['runners']['sandbox']['image'])->toBe(CodeMode\Sandbox\Image::TAG)
+    expect(Config::DEFAULTS['runners']['sandbox']['image'])->toBe(Image::TAG)
         ->and(Config::DEFAULTS['runners']['sandbox']['image'])->toBe('codemode-sandbox:0.1');
 });
 
@@ -317,11 +318,12 @@ it('has no description_bytes value by default, also for a blank env line', funct
         ->and(fn () => Settings::from(['description_bytes' => 4095]))->toThrow(InvalidConfig::class);
 });
 
-it('names codemode:install in the comments of the published config, never the bare deploy script', function () {
+it('names codemode:install in the comments of the published config, never the bare deploy script, and gives the sandbox install as for each runner', function () {
     $source = (string) file_get_contents(dirname(__DIR__, 2).'/config/codemode.php');
 
     // Run as it is, the bare script deploys or rotates the Worker codemode-runner.
     expect(preg_match('#vendor/bin/codemode-cloudflare-deploy(?! --)#', $source))->toBe(0)
         ->and($source)->toContain('php artisan codemode:install cloudflare')
-        ->and($source)->toContain('codemode/runner-sandbox is not released yet');
+        ->and($source)->toContain('composer require codemode/runner-sandbox; php artisan codemode:install sandbox')
+        ->and($source)->not->toContain('not released');
 });

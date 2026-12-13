@@ -6,20 +6,20 @@ namespace CodeMode\Laravel\Console;
 
 use CodeMode\BooleanSetting;
 use CodeMode\Exceptions\RunnerUnavailable;
+use CodeMode\Laravel\Config;
 use CodeMode\Laravel\Drivers\Driver;
 use CodeMode\Laravel\Drivers\DriverRegistry;
 use CodeMode\Laravel\Inputs;
 use CodeMode\Laravel\InvalidConfig;
 use CodeMode\Laravel\RunnerManager;
-use CodeMode\Laravel\Config;
 use CodeMode\Laravel\Setup\Bwrap;
 use CodeMode\Laravel\Setup\CloudflareSetup;
 use CodeMode\Laravel\Setup\EnvFile;
 use CodeMode\Laravel\Setup\Scripts;
+use CodeMode\RunnerFault;
 use Illuminate\Console\Command;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Env;
-use CodeMode\RunnerFault;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
 use Symfony\Component\Process\ExecutableFinder;
@@ -321,41 +321,160 @@ class InstallCommand extends Command
         }
     }
 
+    /**
+     * sandbox. When `return 1` runs already and no arguments are given, it
+     * only writes CODEMODE_RUNNER. Else it checks that docker or podman is in
+     * PATH, runs the engine script of codemode/runner-process (the image
+     * takes its static musl engine), builds the image with the image script,
+     * runs `return 1`, and writes CODEMODE_RUNNER only when that works. A
+     * failure in a step exits 1 and writes nothing.
+     */
     protected function sandbox(RunnerManager $manager, Scripts $scripts, Driver $driver): int
     {
-        $args = $this->scriptArgs();
+        $given = $this->scriptArgs();
 
-        if ($args === [] && $this->works($manager, 'sandbox')) {
+        if ($given === [] && $this->works($manager, 'sandbox')) {
             $this->components->info('The sandbox runner works. The image is installed.');
-        } else {
-            $provider = $this->block($manager, 'sandbox')['provider'] ?? 'docker';
-            $args = $args !== [] ? $args : ['--build', '--provider='.(is_string($provider) ? $provider : 'docker')];
+            $this->writeEnv([self::RUNNER_ENV => 'sandbox']);
+            $this->next('php artisan codemode:runners');
 
-            if (! $this->runScript($scripts, (string) $driver->setupScript, $args)) {
-                return self::FAILURE;
-            }
+            return self::SUCCESS;
+        }
 
-            // The script builds the image of the package version. The block can name another image.
-            $cause = $this->runCause($manager, 'sandbox');
+        $provider = $this->block($manager, 'sandbox')['provider'] ?? 'docker';
+        $provider = is_string($provider) ? $provider : 'docker';
 
-            if ($cause !== null) {
-                $image = $this->block($manager, 'sandbox')['image'] ?? null;
-                $this->components->error('The image is built, but "'.RunnersCommand::PROGRAM.'" does not run on the sandbox runner.');
-                $this->line("  cause: {$cause}");
-
-                if (is_string($image) && $image !== '') {
-                    $this->line("  The sandbox block names the image {$image} (CODEMODE_SANDBOX_IMAGE). The script builds the image of this package version. Make them the same.");
-                }
+        // The runner uses the provider of the block. An image that only another provider has does
+        // not help it, and the check after the build would use the provider of the block.
+        foreach ($given as $arg) {
+            if (str_starts_with($arg, '--provider=') && ($other = substr($arg, strlen('--provider='))) !== $provider) {
+                $this->components->error("The sandbox runner uses {$provider} (the provider of the sandbox block), and the arguments name --provider={$other}.");
+                $this->line("  To use {$other}, set CODEMODE_SANDBOX_PROVIDER={$other}, then run php artisan codemode:install sandbox again.");
                 $this->line('  '.self::RUNNER_ENV.' is not written.');
 
                 return self::FAILURE;
             }
         }
 
+        if (! $this->sandboxProvider($provider)) {
+            return self::FAILURE;
+        }
+
+        // With --engine=<path>, the image script takes that engine: no engine step.
+        $ownEngine = array_filter($given, fn (string $arg): bool => str_starts_with($arg, '--engine='));
+
+        if ($ownEngine === [] && ! $this->sandboxEngine($manager, $scripts)) {
+            return self::FAILURE;
+        }
+
+        $args = $given !== [] ? $given : ['--build'];
+
+        // The script builds with docker when no --provider is given: give it the provider of the block.
+        if (array_filter($args, fn (string $arg): bool => str_starts_with($arg, '--provider=')) === []) {
+            $args[] = '--provider='.$provider;
+        }
+
+        if (! $this->runScript($scripts, (string) $driver->setupScript, $args)) {
+            $this->line('  '.self::RUNNER_ENV.' is not written.');
+
+            return self::FAILURE;
+        }
+
+        // The script builds the image of the package version. The block can name another image.
+        $cause = $this->runCause($manager, 'sandbox');
+
+        if ($cause !== null) {
+            $image = $this->block($manager, 'sandbox')['image'] ?? null;
+            $this->components->error('The image is built, but "'.RunnersCommand::PROGRAM.'" does not run on the sandbox runner.');
+            $this->line("  cause: {$cause}");
+
+            if (is_string($image) && $image !== '' && $image !== self::sandboxTag()) {
+                $this->line("  The sandbox block names the image {$image} (CODEMODE_SANDBOX_IMAGE). The script builds the image of this package version. Make them the same.");
+            }
+            $this->line('  '.self::RUNNER_ENV.' is not written.');
+
+            return self::FAILURE;
+        }
+
         $this->writeEnv([self::RUNNER_ENV => 'sandbox']);
         $this->next('php artisan codemode:runners');
 
         return self::SUCCESS;
+    }
+
+    /** The image tag that the image script builds (CodeMode\Sandbox\Image::TAG), or null without the package. */
+    protected static function sandboxTag(): ?string
+    {
+        $constant = 'CodeMode\Sandbox\Image::TAG';
+
+        return class_exists('CodeMode\Sandbox\Image') && defined($constant) ? (string) constant($constant) : null;
+    }
+
+    /**
+     * Is the provider of the sandbox install (docker or podman) in PATH? When
+     * it is not: an error text with the next step, and false. Another
+     * provider value goes on: the image script refuses it.
+     */
+    protected function sandboxProvider(string $provider): bool
+    {
+        $providers = ['docker', 'podman'];
+
+        if (! in_array($provider, $providers, true)) {
+            return true;
+        }
+
+        $finder = new ExecutableFinder;
+
+        if ($finder->find($provider) !== null) {
+            return true;
+        }
+
+        $other = $provider === 'docker' ? 'podman' : 'docker';
+
+        if ($finder->find($other) !== null) {
+            $this->components->error("The sandbox runner uses {$provider}, and {$provider} is not in PATH.");
+            $this->line("  {$other} is in PATH. To use it, set CODEMODE_SANDBOX_PROVIDER={$other}, then run this command again.");
+        } else {
+            $this->components->error('The sandbox runner needs docker or podman, and neither is in PATH.');
+            $this->line('  Install docker or podman, then run this command again.');
+        }
+        $this->line('  '.self::RUNNER_ENV.' is not written.');
+
+        return false;
+    }
+
+    /**
+     * The engine step of the sandbox install: the engine script of
+     * codemode/runner-process with no arguments, as codemode:install process
+     * runs it. It installs the static musl engine that the image takes, or
+     * downloads nothing when the engine of this version is in place.
+     */
+    protected function sandboxEngine(RunnerManager $manager, Scripts $scripts): bool
+    {
+        $process = $manager->drivers()->find('process');
+
+        if ($process === null || ! $process->installed || $process->setupScript === null) {
+            $this->components->error('The sandbox image needs the engine of codemode/runner-process, and that package is not installed.');
+            $this->line('  Run: composer require codemode/runner-process');
+            $this->line('  '.self::RUNNER_ENV.' is not written.');
+
+            return false;
+        }
+
+        $this->components->info('The sandbox image needs the static musl engine of codemode/runner-process. The engine script installs it first.');
+        $output = '';
+
+        if ($this->runScript($scripts, $process->setupScript, [], $output)) {
+            return true;
+        }
+
+        // The script names --from=<file> when a local file can help (no release asset, no network).
+        $this->line(str_contains($output, '--from=')
+            ? '  Install the engine with php artisan codemode:install process -- --from=<path>, then run php artisan codemode:install sandbox again.'
+            : '  Install the engine with php artisan codemode:install process, then run php artisan codemode:install sandbox again.');
+        $this->line('  '.self::RUNNER_ENV.' is not written.');
+
+        return false;
     }
 
     protected function workerd(Scripts $scripts, Driver $driver): int
@@ -943,13 +1062,6 @@ class InstallCommand extends Command
     {
         if ($driver->source !== Driver::FIXED || $driver->package === null) {
             $this->components->error("The package {$driver->package} declares the runner {$driver->name}, but its factory class ".($driver->factory ?? '(none)').' does not exist.');
-
-            return self::FAILURE;
-        }
-
-        if (DriverRegistry::unreleased($driver)) {
-            $this->components->error("The {$driver->name} runner is not released yet: its package {$driver->package} is not on Packagist.");
-            $this->line('  The released runners: '.implode(', ', DriverRegistry::released()).'.');
 
             return self::FAILURE;
         }

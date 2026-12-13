@@ -7,7 +7,6 @@ namespace CodeMode\Laravel\Console;
 use CodeMode\BooleanSetting;
 use CodeMode\Exceptions\RunnerUnavailable;
 use CodeMode\Laravel\Drivers\Driver;
-use CodeMode\Laravel\Drivers\DriverRegistry;
 use CodeMode\Laravel\Drivers\RunnerSetup;
 use CodeMode\Laravel\Inputs;
 use CodeMode\Laravel\RunnerManager;
@@ -205,10 +204,6 @@ class RunnersCommand extends Command
 
     protected function notInstalled(?Driver $driver, Settings $settings, string $name): string
     {
-        if ($driver !== null && DriverRegistry::unreleased($driver)) {
-            return "not installed ({$driver->package} is not released yet)";
-        }
-
         if ($driver !== null && $driver->source === Driver::FIXED) {
             return "not installed (composer require {$driver->package})";
         }
@@ -229,7 +224,7 @@ class RunnersCommand extends Command
         $this->components->twoColumnDetail($label, "<fg=red>{$e->reason->value}</>");
         $this->line('    cause: '.$this->cause($e));
 
-        if ($driver !== null && $driver->source === Driver::FIXED && ! $driver->installed && ! DriverRegistry::unreleased($driver)) {
+        if ($driver !== null && $driver->source === Driver::FIXED && ! $driver->installed) {
             $this->line("    setup: composer require {$driver->package}");
         }
 
@@ -241,6 +236,10 @@ class RunnersCommand extends Command
             foreach (CloudflareSetup::faultLines($e->reason, $block, $this->laravel->environmentFilePath(), $e->getMessage()) as $line) {
                 $this->line("    {$line}");
             }
+        } elseif ($driver !== null && $driver->source === Driver::FIXED && $driver->name === 'sandbox') {
+            // The Laravel step: it installs the engine, builds the image and writes the env line.
+            // The bare image script without --build exits 1.
+            $this->line('    setup: php artisan codemode:install sandbox');
         } elseif ($driver !== null && $driver->installed && $driver->name === 'process') {
             // The Laravel step: it runs the script, checks the engine and writes the env lines.
             $this->line(str_contains($e->getMessage(), 'must be an absolute path')
@@ -268,4 +267,3 @@ class RunnersCommand extends Command
         return $cause;
     }
 }
-
