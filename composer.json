@@ -1,0 +1,129 @@
+{
+    "name": "codemode/laravel",
+    "description": "Code mode for Laravel: the config, runner manager, facade, events, answer envelope, hints and execute_code description that codemode/laravel-mcp and codemode/laravel-ai share.",
+    "keywords": [
+        "laravel",
+        "code-mode",
+        "mcp",
+        "ai"
+    ],
+    "type": "library",
+    "license": "MIT",
+    "homepage": "https://codemode-laravel.meirdick.com",
+    "support": {
+        "issues": "https://github.com/meirdick/codemode/issues",
+        "source": "https://github.com/meirdick/codemode",
+        "docs": "https://codemode-laravel.meirdick.com/docs/"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../codemode",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "codemode/codemode": "0.1.1"
+                }
+            }
+        },
+        {
+            "type": "path",
+            "url": "../interpreter",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "codemode/interpreter": "0.1.0"
+                }
+            }
+        },
+        {
+            "type": "path",
+            "url": "../runner-process",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "codemode/runner-process": "0.1.0"
+                }
+            }
+        },
+        {
+            "type": "path",
+            "url": "../runner-workerd",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "codemode/runner-workerd": "0.1.0"
+                }
+            }
+        },
+        {
+            "type": "path",
+            "url": "../runner-cloudflare",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "codemode/runner-cloudflare": "0.1.0"
+                }
+            }
+        },
+        {
+            "type": "path",
+            "url": "../runner-sandbox",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "codemode/runner-sandbox": "0.1.0"
+                }
+            }
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "codemode/codemode": "^0.1.1",
+        "codemode/interpreter": "^0.1",
+        "illuminate/console": "^12.41.1|^13.0",
+        "illuminate/container": "^12.41.1|^13.0",
+        "illuminate/contracts": "^12.41.1|^13.0",
+        "illuminate/process": "^12.41.1|^13.0",
+        "illuminate/support": "^12.41.1|^13.0",
+        "vlucas/phpdotenv": "^5.6.1"
+    },
+    "require-dev": {
+        "codemode/runner-cloudflare": "^0.1",
+        "codemode/runner-process": "^0.1",
+        "codemode/runner-sandbox": "^0.1",
+        "codemode/runner-workerd": "^0.1",
+        "orchestra/testbench": "^10.8|^11.0",
+        "pestphp/pest": "^3.8.5|^4.3.2"
+    },
+    "suggest": {
+        "codemode/runner-process": "The process runner: the codemode-engine binary in a child process with no permissions.",
+        "codemode/runner-workerd": "The workerd runner: a V8 isolate in a local workerd sidecar.",
+        "codemode/runner-cloudflare": "The Cloudflare runner: a V8 isolate in a Cloudflare Dynamic Worker."
+    },
+    "autoload": {
+        "psr-4": {
+            "CodeMode\\Laravel\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "CodeMode\\Laravel\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "CodeMode\\Laravel\\CodeModeServiceProvider"
+            ]
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    }
+}

@@ -1,0 +1,15 @@
+[
+  {"name": "a key that the properties do not list", "schema": {"type": "object", "properties": {"status": {"type": "string"}}}, "arguments": {"state": "paid"}, "unknown": ["state"]},
+  {"name": "known keys only", "schema": {"type": "object", "properties": {"status": {"type": "string"}}}, "arguments": {"status": "paid"}, "unknown": []},
+  {"name": "two unknown keys in argument order", "schema": {"type": "object", "properties": {"a": {}}}, "arguments": {"z": 1, "a": 2, "y": 3}, "unknown": ["z", "y"]},
+  {"name": "additionalProperties true allows any key", "schema": {"type": "object", "properties": {"a": {}}, "additionalProperties": true}, "arguments": {"b": 1}, "unknown": []},
+  {"name": "additionalProperties false: the bridge refuses the call, no hint", "schema": {"type": "object", "properties": {"a": {}}, "additionalProperties": false}, "arguments": {"b": 1}, "unknown": []},
+  {"name": "an additionalProperties schema allows other keys", "schema": {"type": "object", "properties": {"a": {}}, "additionalProperties": {"type": "integer"}}, "arguments": {"b": 1}, "unknown": []},
+  {"name": "no properties: nothing to compare", "schema": {"type": "object"}, "arguments": {"b": 1}, "unknown": []},
+  {"name": "empty properties: nothing to compare", "schema": {"type": "object", "properties": {}}, "arguments": {"b": 1}, "unknown": []},
+  {"name": "patternProperties: the key may be known", "schema": {"type": "object", "properties": {"a": {}}, "patternProperties": {"^x_": {}}}, "arguments": {"x_b": 1}, "unknown": []},
+  {"name": "allOf: other properties may come from a part", "schema": {"type": "object", "properties": {"a": {}}, "allOf": [{"properties": {"b": {}}}]}, "arguments": {"b": 1}, "unknown": []},
+  {"name": "a $ref: other properties may come from it", "schema": {"$ref": "#/$defs/x", "properties": {"a": {}}, "$defs": {"x": {"properties": {"b": {}}}}}, "arguments": {"b": 1}, "unknown": []},
+  {"name": "unevaluatedProperties set: the schema decides", "schema": {"type": "object", "properties": {"a": {}}, "unevaluatedProperties": true}, "arguments": {"b": 1}, "unknown": []},
+  {"name": "no arguments", "schema": {"type": "object", "properties": {"a": {}}}, "arguments": [], "unknown": []}
+]
