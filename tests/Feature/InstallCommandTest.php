@@ -1491,7 +1491,7 @@ it('checks the Worker with one GET /health, reports the loader and the cap, and 
     [$code, $output] = artisanOutput("codemode:install cloudflare {$flags}");
 
     expect($code)->toBe(0, $output)
-        ->and($output)->toContain('loader-4/harness-4')
+        ->and($output)->toContain('loader-5/harness-5')
         ->and($output)->toContain('12 of 400')
         ->and($output)->not->toContain($worker['url'])
         ->and($output)->not->toContain($token);
@@ -1527,7 +1527,7 @@ it('exits 1 with the reason and the next step when the Worker runs another loade
     $dir = setupApp();
 
     $this->artisan('codemode:install cloudflare --no-interaction')
-        ->expectsOutputToContain('The Worker runs the loader loader-3/harness-3, and this runner needs loader-4/harness-4.')
+        ->expectsOutputToContain('The Worker runs the loader loader-3/harness-3, and this runner needs loader-5/harness-5.')
         ->doesntExpectOutputToContain('needs another version')
         ->expectsOutputToContain('--keep-token')
         ->assertExitCode(1);
@@ -1616,7 +1616,7 @@ it('checks the token of the env file when the cached config has an old token, an
     [$code, $output] = installWithCachedConfig($dir);
 
     expect($code)->toBe(0, $output)
-        ->and($output)->toContain('loader-4/harness-4')
+        ->and($output)->toContain('loader-5/harness-5')
         ->and($output)->toContain('php artisan config:cache')
         ->and($output)->not->toContain('refuses the token')
         ->and($output)->not->toContain('new token')
@@ -1636,7 +1636,7 @@ it('checks the Worker of the env file when the cached config has no URL and no t
     [$code, $output] = installWithCachedConfig($dir);
 
     expect($code)->toBe(0, $output)
-        ->and($output)->toContain('loader-4/harness-4')
+        ->and($output)->toContain('loader-5/harness-5')
         ->and($output)->toContain('php artisan config:cache')
         ->and($output)->not->toContain('does not deploy')
         ->and($output)->not->toContain('codemode-cloudflare-deploy');
@@ -1684,7 +1684,7 @@ it('at a terminal, finds wrangler, asks, deploys after a yes, then checks the Wo
         ->expectsOutputToContain('a public Worker named codemode-shop on the Cloudflare account with the ID 012345... The account needs the Workers Paid plan.')
         ->doesntExpectOutputToContain('Acme')
         ->expectsConfirmation('Deploy the Worker now?', 'yes')
-        ->expectsOutputToContain('loader-4/harness-4')
+        ->expectsOutputToContain('loader-5/harness-5')
         ->doesntExpectOutputToContain('0123456789abcdef0123456789abcdef')
         ->doesntExpectOutputToContain($worker['url'])
         ->doesntExpectOutputToContain($token)
@@ -1945,7 +1945,7 @@ it('after a deploy, checks the Worker again while its new token is not live yet'
         ->expectsQuestion('Worker name (it must start with codemode-)', 'codemode-shop')
         ->expectsQuestion('Daily cap: Dynamic Worker starts in one UTC day', '300')
         ->expectsConfirmation('Deploy the Worker now?', 'yes')
-        ->expectsOutputToContain('loader-4/harness-4')
+        ->expectsOutputToContain('loader-5/harness-5')
         ->doesntExpectOutputToContain('RUNNER_TOKEN')
         ->doesntExpectOutputToContain('refuses the token')
         ->assertExitCode(0);

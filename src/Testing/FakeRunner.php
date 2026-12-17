@@ -34,7 +34,7 @@ class FakeRunner implements CodeRunner
 
     public function __construct(protected mixed $result = null) {}
 
-    public function run(string $source, ToolBridge $bridge, ?Limits $limits = null, ?RunInputs $inputs = null): RunResult
+    public function run(string $source, ToolBridge $bridge, ?Limits $limits = null, ?RunInputs $inputs = null, mixed $input = null): RunResult
     {
         $this->runs[] = ['source' => $source, 'bridge' => $bridge, 'limits' => $limits, 'inputs' => $inputs];
 

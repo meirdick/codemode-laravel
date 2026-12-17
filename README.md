@@ -23,6 +23,14 @@ composer require codemode/laravel-mcp --no-scripts
 php artisan package:discover
 ```
 
+## A program the app keeps
+
+`Host::execute()` is the path of `execute_code`. It answers with the text for a model.
+
+`Host::run($source, $bridge, $input)` runs a program the app kept. `$input` is the record. The program reads it as `input`. The method returns the `RunResult`. `Host::check($source, $bridge)` reports faults before the first run and does not call a tool.
+
+A script a customer saved should use the process runner or the sandbox runner. The interpreter is for a program the model writes.
+
 ## Config
 
 One file, `config/codemode.php`, config key `codemode`. Both host packages read it. Without the published file the package defaults apply.
@@ -82,7 +90,7 @@ Set the runner with one env line, or let `php artisan codemode:install <runner>`
 
 ### interpreter (default)
 
-Pure PHP, in the app process. No install step.
+Pure PHP, in the app process. No install step. Use it for a program the model writes. For a script a customer saved, use the process runner or the sandbox runner. Those keep the program out of the app process.
 
 ```php
 'interpreter' => [

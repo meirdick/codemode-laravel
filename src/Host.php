@@ -257,6 +257,63 @@ class Host
         return $this->finish($runner, $source, $result, $bridge, $settings, $options, $invocationId, $toolInvocationId);
     }
 
+    /**
+     * Run a program the app kept. $input is the record the program reads as
+     * `input`. The return is the RunResult: no envelope and no hint.
+     *
+     * A value that is not JSON data throws InvalidArgumentException.
+     * A runner fault throws RunnerUnavailable. A program error is a failed RunResult.
+     *
+     * @throws LogicException when code mode is off, or the bridge has served a run
+     */
+    public function run(string $source, HostBridge $bridge, mixed $input = null, ?\CodeMode\Limits $limits = null): RunResult
+    {
+        if (! $this->enabled()) {
+            throw new LogicException('Code mode is off.');
+        }
+
+        $bridge->begin();
+        $normalized = (new SourceNormalizer)->normalize($source);
+        $source = $normalized->source;
+        $settings = $this->manager->settings();
+        $runner = $settings->default;
+        $inputs = Inputs::now();
+
+        if (strlen($source) > $settings->maxSourceBytes) {
+            return RunResult::failure(
+                new RunError(ErrorType::Limit, 'Source limit exceeded: the program has '.strlen($source)." bytes; a program can have at most {$settings->maxSourceBytes} bytes."),
+                $inputs->resolve(),
+            );
+        }
+
+        $codeRunner = $this->manager->runner($runner);
+        $bridge->useNullAsAbsent($settings->nullAsAbsent);
+        $result = $codeRunner->run($source, $bridge, $limits ?? $settings->limits, $inputs, $input);
+
+        if ($bridge->fault() !== null) {
+            throw $bridge->fault();
+        }
+        if ($bridge->aborted() !== null) {
+            throw $bridge->aborted();
+        }
+
+        $this->fire(new ProgramExecuted($runner, $source, $result, $bridge->toolNames(), $bridge->droppedNulls(), null, null));
+
+        return $result;
+    }
+
+    /**
+     * Faults of a program before it is saved. An empty list means the source
+     * parses, the profile accepts it, and every written tools.<name> is on
+     * the bridge. This does not call a tool and does not run the program.
+     *
+     * @return list<string>
+     */
+    public function check(string $source, HostBridge $bridge): array
+    {
+        return ProgramCheck::faults($source, array_map(fn (ToolDefinition $tool): string => $tool->name, $bridge->definitions()));
+    }
+
     protected function finish(string $runner, string $source, RunResult $result, HostBridge $bridge, Settings $settings, HostOptions $options, ?string $invocationId, ?string $toolInvocationId): Answer
     {
         $this->fire(new ProgramExecuted($runner, $source, $result, $bridge->toolNames(), $bridge->droppedNulls(), $invocationId, $toolInvocationId));

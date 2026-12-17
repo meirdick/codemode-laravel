@@ -379,7 +379,7 @@ it('names the Worker of the URL and the env file after an auth fault, and never 
 });
 
 it('names --keep-token and the Worker of the URL after a misconfigured fault of the loader version', function () {
-    cloudflareFault(RunnerFault::Misconfigured, 'The loader speaks loader-3/harness-3, this runner needs loader-4/harness-4. Update the loader: vendor/bin/codemode-cloudflare-deploy --keep-token --name codemode-shop (with CLOUDFLARE_ACCOUNT_ID set).');
+    cloudflareFault(RunnerFault::Misconfigured, 'The loader speaks loader-3/harness-3, this runner needs loader-5/harness-5. Update the loader: vendor/bin/codemode-cloudflare-deploy --keep-token --name codemode-shop (with CLOUDFLARE_ACCOUNT_ID set).');
 
     $this->artisan('codemode:runners')
         ->expectsOutputToContain('vendor/bin/codemode-cloudflare-deploy --keep-token --name codemode-shop --env-file')

@@ -72,7 +72,7 @@ function setupBase(): string
  *
  * @return array{url: string, requests: Closure(): list<string>}
  */
-function fakeCloudflareWorker(string $token, int $cap = 1000, string $version = 'loader-4/harness-4', int $count = 3, int $status = 0, int $statusTimes = 0): array
+function fakeCloudflareWorker(string $token, int $cap = 1000, string $version = 'loader-5/harness-5', int $count = 3, int $status = 0, int $statusTimes = 0): array
 {
     $dir = setupBase().'/cw'.bin2hex(random_bytes(3));
     mkdir($dir, 0700, true);

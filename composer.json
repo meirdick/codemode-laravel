@@ -22,7 +22,7 @@
             "options": {
                 "symlink": true,
                 "versions": {
-                    "codemode/codemode": "0.1.1"
+                    "codemode/codemode": "0.2.0"
                 }
             }
         },
@@ -32,7 +32,7 @@
             "options": {
                 "symlink": true,
                 "versions": {
-                    "codemode/interpreter": "0.1.0"
+                    "codemode/interpreter": "0.2.0"
                 }
             }
         },
@@ -42,7 +42,7 @@
             "options": {
                 "symlink": true,
                 "versions": {
-                    "codemode/runner-process": "0.1.0"
+                    "codemode/runner-process": "0.2.0"
                 }
             }
         },
@@ -52,7 +52,7 @@
             "options": {
                 "symlink": true,
                 "versions": {
-                    "codemode/runner-workerd": "0.1.0"
+                    "codemode/runner-workerd": "0.2.0"
                 }
             }
         },
@@ -62,7 +62,7 @@
             "options": {
                 "symlink": true,
                 "versions": {
-                    "codemode/runner-cloudflare": "0.1.0"
+                    "codemode/runner-cloudflare": "0.2.0"
                 }
             }
         },
@@ -72,15 +72,15 @@
             "options": {
                 "symlink": true,
                 "versions": {
-                    "codemode/runner-sandbox": "0.1.0"
+                    "codemode/runner-sandbox": "0.2.0"
                 }
             }
         }
     ],
     "require": {
         "php": "^8.2",
-        "codemode/codemode": "^0.1.1",
-        "codemode/interpreter": "^0.1",
+        "codemode/codemode": "^0.2.0",
+        "codemode/interpreter": "^0.2",
         "illuminate/console": "^12.41.1|^13.0",
         "illuminate/container": "^12.41.1|^13.0",
         "illuminate/contracts": "^12.41.1|^13.0",
@@ -89,10 +89,10 @@
         "vlucas/phpdotenv": "^5.6.1"
     },
     "require-dev": {
-        "codemode/runner-cloudflare": "^0.1",
-        "codemode/runner-process": "^0.1",
-        "codemode/runner-sandbox": "^0.1",
-        "codemode/runner-workerd": "^0.1",
+        "codemode/runner-cloudflare": "^0.2",
+        "codemode/runner-process": "^0.2",
+        "codemode/runner-sandbox": "^0.2",
+        "codemode/runner-workerd": "^0.2",
         "orchestra/testbench": "^10.8|^11.0",
         "pestphp/pest": "^3.8.5|^4.3.2"
     },

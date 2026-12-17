@@ -147,7 +147,7 @@ it('gives the host row when a runner throws another Throwable after a host fault
     $bridge = new ClosureBridge(['h' => [['type' => 'object'], fn () => throw new Error('boom')]]);
     Runner::extend('wrapping', fn () => new class implements CodeMode\Contracts\CodeRunner
     {
-        public function run(string $source, CodeMode\Contracts\ToolBridge $bridge, ?CodeMode\Limits $limits = null, ?CodeMode\RunInputs $inputs = null): CodeMode\RunResult
+        public function run(string $source, CodeMode\Contracts\ToolBridge $bridge, ?CodeMode\Limits $limits = null, ?CodeMode\RunInputs $inputs = null, mixed $input = null): CodeMode\RunResult
         {
             try {
                 $bridge->call('h', []);

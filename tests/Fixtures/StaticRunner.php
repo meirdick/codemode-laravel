@@ -22,7 +22,7 @@ final class StaticRunner implements CodeRunner, Closeable
 
     public function __construct(private string $json = '1') {}
 
-    public function run(string $source, ToolBridge $bridge, ?Limits $limits = null, ?RunInputs $inputs = null): RunResult
+    public function run(string $source, ToolBridge $bridge, ?Limits $limits = null, ?RunInputs $inputs = null, mixed $input = null): RunResult
     {
         $this->runs++;
 

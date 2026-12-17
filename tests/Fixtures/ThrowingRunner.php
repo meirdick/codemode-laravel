@@ -21,7 +21,7 @@ final class ThrowingRunner implements CodeRunner
      */
     public function __construct(private Throwable $throw, private array $calls = []) {}
 
-    public function run(string $source, ToolBridge $bridge, ?Limits $limits = null, ?RunInputs $inputs = null): RunResult
+    public function run(string $source, ToolBridge $bridge, ?Limits $limits = null, ?RunInputs $inputs = null, mixed $input = null): RunResult
     {
         foreach ($this->calls as $name) {
             $bridge->call($name, []);
