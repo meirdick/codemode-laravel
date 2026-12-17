@@ -181,7 +181,7 @@ it('turns an unknown key of a project block into misconfigured', function () {
 
 it('has the image tag of the sandbox package as the default image (rule 15.6)', function () {
     expect(Config::DEFAULTS['runners']['sandbox']['image'])->toBe(Image::TAG)
-        ->and(Config::DEFAULTS['runners']['sandbox']['image'])->toBe('codemode-sandbox:0.1');
+        ->and(Config::DEFAULTS['runners']['sandbox']['image'])->toBe('codemode-sandbox:0.2');
 });
 
 it('has no clock and no seed in the config', function () {

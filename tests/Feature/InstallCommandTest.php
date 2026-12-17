@@ -1194,7 +1194,7 @@ function fakeSandboxScripts(int $engine = 0, string $engineError = '', int $imag
                 errorOutput: $engineError,
                 exitCode: $engine,
             ),
-            'codemode-sandbox-image' => Process::result(output: $image === 0 ? "Built codemode-sandbox:0.1\n" : '', errorOutput: $image === 0 ? '' : "codemode-sandbox-image: podman build failed (exit 125).\n", exitCode: $image),
+            'codemode-sandbox-image' => Process::result(output: $image === 0 ? "Built codemode-sandbox:0.2\n" : '', errorOutput: $image === 0 ? '' : "codemode-sandbox-image: podman build failed (exit 125).\n", exitCode: $image),
             default => Process::result(exitCode: 99),
         };
     }]);
@@ -1212,7 +1212,7 @@ it('installs the engine first, then builds the sandbox image with the provider o
 
     $this->artisan('codemode:install sandbox --no-interaction')
         ->expectsOutputToContain('The sandbox image needs the static musl engine of codemode/runner-process.')
-        ->expectsOutputToContain('Built codemode-sandbox:0.1')
+        ->expectsOutputToContain('Built codemode-sandbox:0.2')
         ->assertExitCode(0);
 
     Process::assertRan(fn (PendingProcess $p) => $p->command === [PHP_BINARY, "{$dir}/vendor/bin/codemode-engine-install"]);

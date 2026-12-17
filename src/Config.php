@@ -64,7 +64,7 @@ final class Config
             'sandbox' => [
                 'driver' => 'sandbox',
                 'provider' => 'docker',
-                'image' => 'codemode-sandbox:0.1',
+                'image' => 'codemode-sandbox:0.2',
                 'start_timeout_ms' => 5000,
             ],
         ],

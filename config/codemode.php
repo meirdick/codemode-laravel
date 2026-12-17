@@ -89,7 +89,7 @@ return [
         'sandbox' => [
             'driver' => 'sandbox',
             'provider' => env('CODEMODE_SANDBOX_PROVIDER', 'docker'), // docker | podman
-            'image' => env('CODEMODE_SANDBOX_IMAGE', 'codemode-sandbox:0.1'),
+            'image' => env('CODEMODE_SANDBOX_IMAGE', 'codemode-sandbox:0.2'),
             'start_timeout_ms' => 5000,
         ],
 
