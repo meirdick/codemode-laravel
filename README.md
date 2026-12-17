@@ -311,8 +311,8 @@ php artisan codemode:install sandbox
 1. It runs `return 1` on the sandbox runner. When that works and no arguments are given, it writes `CODEMODE_RUNNER=sandbox` and stops.
 2. It checks that the provider (`docker` or `podman`: the `provider` of the block, `CODEMODE_SANDBOX_PROVIDER`) is in `PATH`. When it is not, it exits 1, runs no script and writes nothing. It names the other provider when that one is in `PATH`. The runner uses only the provider of the block. A `--provider=` after `--` with another value stops the command before this step: it exits 1, names `CODEMODE_SANDBOX_PROVIDER` and writes nothing. To use podman, set `CODEMODE_SANDBOX_PROVIDER=podman` in `.env`, then run `php artisan codemode:install sandbox`.
 3. It runs `vendor/bin/codemode-engine-install` of `codemode/runner-process` with no arguments, as `codemode:install process` does. The script installs the static musl engine, or downloads nothing when the engine of this version is in place. It does not write `CODEMODE_RUNNER=process`. When the script fails, the command exits 1 and names `php artisan codemode:install process` (with `-- --from=<path>` when the script names `--from`). With `--engine=<path>` after `--`, it skips this step.
-4. It runs `vendor/bin/codemode-sandbox-image --build --provider=<provider>`, with the provider of the block. Arguments after `--` take the place of `--build`. When they have no `--provider=`, the command adds the provider of the block. No image is published: the script builds `codemode-sandbox:0.1` on this host.
-5. It runs `return 1` again. It writes `CODEMODE_RUNNER=sandbox` only when that works; else it exits 1 and gives the cause. When the block names another image than the image that the script builds (`codemode-sandbox:0.1`), it also names `CODEMODE_SANDBOX_IMAGE`.
+4. It runs `vendor/bin/codemode-sandbox-image --build --provider=<provider>`, with the provider of the block. Arguments after `--` take the place of `--build`. When they have no `--provider=`, the command adds the provider of the block. No image is published: the script builds `codemode-sandbox:0.2` on this host.
+5. It runs `return 1` again. It writes `CODEMODE_RUNNER=sandbox` only when that works; else it exits 1 and gives the cause. When the block names another image than the image that the script builds (`codemode-sandbox:0.2`), it also names `CODEMODE_SANDBOX_IMAGE`.
 
 The command never asks a question on this path, so `--no-interaction` changes nothing here.
 
@@ -322,7 +322,7 @@ By hand: `vendor/bin/codemode-engine-install`, `vendor/bin/codemode-sandbox-imag
 'sandbox' => [
     'driver' => 'sandbox',
     'provider' => env('CODEMODE_SANDBOX_PROVIDER', 'docker'), // docker | podman
-    'image' => env('CODEMODE_SANDBOX_IMAGE', 'codemode-sandbox:0.1'),
+    'image' => env('CODEMODE_SANDBOX_IMAGE', 'codemode-sandbox:0.2'),
     'start_timeout_ms' => 5000,
 ],
 ```
